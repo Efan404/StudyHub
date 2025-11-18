@@ -1,0 +1,205 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// NextAuth.js Models
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?   // For email/password authentication
+
+  // Profile fields
+  major         String?
+  year          Int?
+  bio           String?
+  githubUsername String?
+  linkedinUrl   String?
+  lookingForTeam Boolean  @default(false)
+  preferredTeamSize Int?
+  techStack     String[]  @default([])
+
+  // API Keys (encrypted)
+  canvasApiKey  String?
+  openaiApiKey  String?
+
+  // CityU email verification
+  isCityUEmail  Boolean   @default(false)
+  cityuVerifiedAt DateTime?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  courses       Course[]
+  teamMatches   TeamMatch[] @relation("UserMatches")
+  matchedBy     TeamMatch[] @relation("MatchedUserMatches")
+  quizzes       AIQuiz[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// Course Models
+model Course {
+  id              String   @id @default(cuid())
+  userId          String
+  canvasCourseId  String
+  code            String
+  name            String
+  semester        String
+  instructor      String?
+  syncStatus      SyncStatus @default(PENDING)
+  lastSyncAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  materials       CourseMaterial[]
+  teamMatches     TeamMatch[]
+  quizzes         AIQuiz[]
+
+  @@unique([userId, canvasCourseId])
+  @@map("courses")
+}
+
+enum SyncStatus {
+  PENDING
+  SYNCING
+  SYNCED
+  ERROR
+}
+
+model CourseMaterial {
+  id            String   @id @default(cuid())
+  courseId      String
+  canvasId      String
+  title         String
+  type          MaterialType
+  description   String?
+  url           String?
+  dueDate       DateTime?
+  publishedAt   DateTime
+  aiSummary     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  course        Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  quizzes       AIQuiz[]
+
+  @@unique([courseId, canvasId])
+  @@map("course_materials")
+}
+
+enum MaterialType {
+  LECTURE
+  ASSIGNMENT
+  ANNOUNCEMENT
+  EXAM
+  RESOURCE
+}
+
+// Team Matching Models
+model TeamMatch {
+  id              String   @id @default(cuid())
+  courseId        String
+  userId          String
+  matchedUserId   String
+  matchScore      Float
+  matchReasons    String[]
+  status          MatchStatus @default(PENDING)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  course          Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user            User @relation("UserMatches", fields: [userId], references: [id], onDelete: Cascade)
+  matchedUser     User @relation("MatchedUserMatches", fields: [matchedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId, matchedUserId])
+  @@map("team_matches")
+}
+
+enum MatchStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+// AI Features Models
+model AIQuiz {
+  id          String   @id @default(cuid())
+  courseId    String
+  materialId  String?
+  userId      String
+  title       String
+  questions   Json     // Array of QuizQuestion
+  createdAt   DateTime @default(now())
+
+  course      Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  material    CourseMaterial? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("ai_quizzes")
+}
+
+// Canvas Webhook Log
+model WebhookLog {
+  id          String   @id @default(cuid())
+  event       String
+  payload     Json
+  processed   Boolean  @default(false)
+  error       String?
+  createdAt   DateTime @default(now())
+
+  @@map("webhook_logs")
+}

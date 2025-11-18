@@ -96,11 +96,27 @@ cp .env.example .env.local
 Required variables for local development:
 
 ```env
+# Database
 DATABASE_URL=your-postgres-connection-string
-NEXTAUTH_SECRET=your-nextauth-secret
+
+# NextAuth.js
+NEXTAUTH_SECRET=your-nextauth-secret  # Generate: openssl rand -base64 32
 NEXTAUTH_URL=http://localhost:3000
+
+# Encryption for API keys
+ENCRYPTION_KEY=your-encryption-key    # Generate: openssl rand -base64 32
+
+# GitHub OAuth
 GITHUB_CLIENT_ID=your-github-client-id
 GITHUB_CLIENT_SECRET=your-github-client-secret
+
+# Optional: Upstash Redis (for rate limiting)
+UPSTASH_REDIS_REST_URL=your-redis-url
+UPSTASH_REDIS_REST_TOKEN=your-redis-token
+
+# Optional: Email service (for verification emails)
+RESEND_API_KEY=your-resend-api-key
+FROM_EMAIL=noreply@studyhub.app
 ```
 
 ### 4. Set Up the Database
@@ -249,7 +265,11 @@ We welcome contributions from the CityU community! Here's how you can help:
 ### Phase 1: MVP (Current)
 
 - ✅ Project setup and infrastructure
-- ⏳ Canvas material aggregation
+- ✅ Authentication system (NextAuth.js with email/password and GitHub OAuth)
+- ✅ CityU email verification flow
+- ✅ Canvas API integration and course sync
+- ✅ Rate limiting and security features
+- ✅ User onboarding and settings
 - ⏳ Basic AI features (summarization, Q&A)
 - ⏳ Simple team browsing
 - ⏳ Chrome extension
