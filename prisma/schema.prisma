@@ -1,0 +1,418 @@
+// This is your Prisma schema file
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  passwordHash  String?
+  name          String?
+  image         String?
+
+  // Profile Information
+  major         String?
+  year          Int?
+  bio           String?
+
+  // Encrypted API Keys (AES-256)
+  canvasApiKey  String? // Encrypted
+  openaiApiKey  String? // Encrypted
+  githubToken   String? // Encrypted
+
+  // Preferences
+  notificationSettings Json? // { email: boolean, push: boolean, deadline: boolean }
+  privacySettings      Json? // { profileVisible: boolean, allowTeamMatch: boolean }
+
+  // Team Matching Preferences
+  lookingForTeam   Boolean @default(false)
+  preferredTeamSize Int?
+  availability     String?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  enrollments   CourseEnrollment[]
+  teamProfile   TeamProfile?
+  sentMatches   TeamMatch[] @relation("SentMatches")
+  receivedMatches TeamMatch[] @relation("ReceivedMatches")
+  quizResults   QuizResult[]
+  chatSessions  ChatSession[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ============================================
+// COURSES & MATERIALS
+// ============================================
+
+model Course {
+  id              String   @id @default(cuid())
+  canvasCourseId  String   @unique
+  code            String   // e.g., "CS5488"
+  name            String   // e.g., "Machine Learning"
+  semester        String   // e.g., "2024 Fall"
+  instructor      String?
+  description     String?
+
+  // Sync Status
+  syncStatus      SyncStatus @default(PENDING)
+  lastSyncAt      DateTime?
+  syncError       String?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  enrollments     CourseEnrollment[]
+  materials       CourseMaterial[]
+  teamMatches     TeamMatch[]
+
+  @@index([canvasCourseId])
+  @@index([code])
+  @@map("courses")
+}
+
+enum SyncStatus {
+  PENDING
+  SYNCING
+  SYNCED
+  ERROR
+}
+
+model CourseEnrollment {
+  id        String   @id @default(cuid())
+  userId    String
+  courseId  String
+  role      EnrollmentRole @default(STUDENT)
+
+  enrolledAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+  @@map("course_enrollments")
+}
+
+enum EnrollmentRole {
+  STUDENT
+  TA
+  INSTRUCTOR
+}
+
+model CourseMaterial {
+  id              String   @id @default(cuid())
+  courseId        String
+  canvasMaterialId String?  @unique
+
+  title           String
+  type            MaterialType
+  description     String?
+  url             String?
+  fileUrl         String?
+
+  dueDate         DateTime?
+  publishedAt     DateTime  @default(now())
+
+  // AI Analysis
+  aiSummary       String?
+  keyPoints       Json? // Array of key points
+  analyzed        Boolean @default(false)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  quizzes         Quiz[]
+
+  @@index([courseId])
+  @@index([type])
+  @@index([dueDate])
+  @@map("course_materials")
+}
+
+enum MaterialType {
+  LECTURE
+  ASSIGNMENT
+  ANNOUNCEMENT
+  EXAM
+  RESOURCE
+  READING
+}
+
+// ============================================
+// TEAM MATCHING
+// ============================================
+
+model TeamProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+
+  // GitHub Data
+  githubUsername  String?
+  githubAvatarUrl String?
+  githubBio       String?
+  publicRepos     Int      @default(0)
+  followers       Int      @default(0)
+  topLanguages    Json?    // [{ language: string, percentage: number }]
+  recentActivity  Int      @default(0)
+
+  // Tech Stack
+  techStack       String[] // ["Python", "TypeScript", "React", etc.]
+
+  // Scoring
+  activityScore   Int      @default(0)
+  projectCount    Int      @default(0)
+
+  // GitHub Data Sync
+  lastSyncAt      DateTime?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("team_profiles")
+}
+
+model TeamMatch {
+  id              String   @id @default(cuid())
+  courseId        String
+
+  requesterId     String   // User who sent the request
+  matchedUserId   String   // User being matched with
+
+  matchScore      Float    // 0-100
+  matchReasons    String[] // ["Shared skill: Python", "Similar activity level"]
+
+  status          MatchStatus @default(PENDING)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  requester       User     @relation("SentMatches", fields: [requesterId], references: [id], onDelete: Cascade)
+  matchedUser     User     @relation("ReceivedMatches", fields: [matchedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, requesterId, matchedUserId])
+  @@index([courseId])
+  @@index([requesterId])
+  @@index([matchedUserId])
+  @@index([status])
+  @@map("team_matches")
+}
+
+enum MatchStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+// ============================================
+// AI FEATURES
+// ============================================
+
+model Quiz {
+  id          String   @id @default(cuid())
+  courseId    String?
+  materialId  String?
+  userId      String?  // Who generated the quiz
+
+  title       String
+  description String?
+
+  questions   QuizQuestion[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  material    CourseMaterial? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  results     QuizResult[]
+
+  @@index([courseId])
+  @@index([materialId])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id            String   @id @default(cuid())
+  quizId        String
+
+  question      String
+  options       String[] // Multiple choice options
+  correctAnswer Int      // Index of correct option (0-based)
+  explanation   String?
+
+  orderIndex    Int      // Order in quiz
+
+  quiz          Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId])
+  @@map("quiz_questions")
+}
+
+model QuizResult {
+  id          String   @id @default(cuid())
+  quizId      String
+  userId      String
+
+  score       Float    // Percentage
+  answers     Json     // User's answers
+  timeTaken   Int?     // Seconds
+
+  completedAt DateTime @default(now())
+
+  quiz        Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([quizId])
+  @@index([userId])
+  @@map("quiz_results")
+}
+
+model ChatSession {
+  id          String   @id @default(cuid())
+  userId      String
+  courseId    String?
+  materialId  String?
+
+  title       String   @default("New Chat")
+  messages    ChatMessage[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([courseId])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id            String   @id @default(cuid())
+  sessionId     String
+
+  role          MessageRole
+  content       String
+
+  createdAt     DateTime @default(now())
+
+  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("chat_messages")
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+// ============================================
+// NOTIFICATIONS & SYSTEM
+// ============================================
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+
+  read      Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([read])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  DEADLINE
+  TEAM_MATCH
+  COURSE_UPDATE
+  SYSTEM
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+
+  action    String   // e.g., "API_KEY_ADDED", "COURSE_SYNCED"
+  resource  String?  // Resource type
+  resourceId String? // Resource ID
+  details   Json?    // Additional details
+  ipAddress String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
